@@ -1,0 +1,46 @@
+# Byte-compiled / cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# Build / distribution artifacts
+build/
+dist/
+*.egg-info/
+*.egg
+
+# Logs and temporary files
+*.log
+*.tmp
+*.out
+
+# Jupyter notebooks checkpoints
+.ipynb_checkpoints/
+
+# IDE / editor settings
+.vscode/
+.idea/
+*.swp
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Data / models / outputs
+data/
+runs/
+checkpoints/
+*.pt
+*.pth
+*.ckpt
+
+# Plot images / generated results
+*.png
+*.jpg
+*.jpeg
+*.gif
