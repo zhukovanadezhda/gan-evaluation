@@ -1,61 +1,146 @@
-import random
-import torch 
-import torchvision
+"""
+Sample images from a fixed MNIST Generator.
+
+- Loads G from checkpoints/G.pth (override with --ckpt).
+- Generates --num_samples images (default: 10_000).
+- Saves grayscale PNGs in --out_dir (default: samples).
+"""
+
+from __future__ import annotations
 import os
 import argparse
-import numpy as np
+import logging
+from typing import Optional
 
+import torch
+import torchvision
 
 from model import Generator
-from utils import load_model, set_seed
-
-if __name__ == '__main__':
-    set_seed()
-
-    parser = argparse.ArgumentParser(description='Generate Normalizing Flow.')
-    parser.add_argument("--batch_size", type=int, default=2048,
-                      help="The batch size to use for training.")
-    args = parser.parse_args()
+from utils import set_seed, load_generator
 
 
+# Set up logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="[{asctime}] {message}",
+    style="{",
+    datefmt="%Y-%m-%d %H:%M:%S",
+)
+logger = logging.getLogger(__name__)
 
+
+def get_device() -> torch.device:
     if torch.cuda.is_available():
-        device = torch.device("cuda")
-        print(f"Using device: CUDA")
-    elif torch.backends.mps.is_available():
-        device = torch.device("mps")
-        print(f"Using device: MPS (Apple Metal)")
-    else:
-        device = torch.device("cpu")
-        print(f"Using device: CPU")
+        logger.info("Using device: CUDA.")
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        logger.info("Using device: MPS (Apple Metal).")
+        return torch.device("mps")
+    logger.info("Using device: CPU.")
+    return torch.device("cpu")
 
-    print('Model Loading...')
-    # Model Pipeline
-    mnist_dim = 784
 
-    model = Generator(g_output_dim=mnist_dim).to(device)
-    model = load_model(model, 'checkpoints', device)
-    if torch.cuda.device_count() > 1:
-        model = torch.nn.DataParallel(model)
-    model.eval()
+@torch.no_grad()
+def sample_and_save(
+    G: torch.nn.Module,
+    out_dir: str,
+    num_samples: int,
+    batch_size: int,
+    z_dim: int,
+    start_index: int = 0
+) -> None:
+    os.makedirs(out_dir, exist_ok=True)
+    saved = 0
+    total = num_samples
+    logger.info(f"Generating {total} samples → ./{out_dir}.")
 
-    print('Model loaded.')
+    # Determine device
+    device = next(G.parameters()).device
 
-    print('Start Generating')
-    os.makedirs('samples', exist_ok=True)
+    while saved < total:
+        bs = min(batch_size, total - saved)
+        z = torch.randn(bs, z_dim, device=device)
+        x = G(z)                           # shape [B, 784] with tanh in [-1,1]
+        x = x.view(bs, 1, 28, 28)          # grayscale
+        x = (x + 1.0) / 2.0                # [-1,1] → [0,1]
 
-    n_samples = 0
-    with torch.no_grad():
-        while n_samples<10000:
-            z = torch.randn(args.batch_size, 100).to(device)
-            x = model(z)
-            x = x.reshape(args.batch_size, 28, 28)
-            for k in range(x.shape[0]):
-                if n_samples<10000:
-                    # The generated images are in [-1, 1], rescale to [0, 1]
-                    img = (x[k:k+1] + 1) / 2
-                    torchvision.utils.save_image(
-                        img, os.path.join('samples', f'{n_samples}.png')
-                        )         
-                    n_samples += 1
+        for k in range(bs):
+            idx = start_index + saved + k
+            fn = os.path.join(out_dir, f"{idx}.png")
+            torchvision.utils.save_image(x[k:k+1], fn)
 
+        saved += bs
+
+    logger.info(f"Wrote {saved} PNGs.")
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        description="Generate samples from a fixed MNIST Generator."
+        )
+    parser.add_argument(
+        "--ckpt",
+        type=str,
+        default="checkpoints",
+        help="Path to generator checkpoint."
+        )
+    parser.add_argument(
+        "--out_dir",
+        type=str,
+        default="samples",
+        help="Directory to save PNGs."
+        )
+    parser.add_argument(
+        "--num_samples",
+        type=int,
+        default=10_000,
+        help="Total number of images to generate."
+        )
+    parser.add_argument(
+        "--batch_size",
+        type=int,
+        default=256,
+        help="Sampling batch size."
+        )
+    parser.add_argument(
+        "--z_dim",
+        type=int,
+        default=100,
+        help="Latent dimension."
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Random seed."
+    )
+    parser.add_argument(
+        "--start_index",
+        type=int,
+        default=0,
+        help="Start filename index (for resume/append)."
+    )
+    return parser.parse_args()
+
+
+def main() -> None:
+    """Main sampling function."""
+    args = parse_args()
+    set_seed(args.seed)
+    device = get_device()
+
+    logger.info("Loading Generator.")
+    G = load_generator(args.ckpt, device)
+    logger.info("Generator loaded.")
+
+    sample_and_save(
+        G=G,
+        out_dir=args.out_dir,
+        num_samples=args.num_samples,
+        batch_size=args.batch_size,
+        z_dim=args.z_dim,
+        start_index=args.start_index,
+    )
+
+if __name__ == "__main__":
+    main()
