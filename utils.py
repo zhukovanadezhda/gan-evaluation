@@ -1,6 +1,16 @@
 import torch
 import os
+import numpy as np
 
+
+def set_seed(seed=42):
+    """Set the seed for reproducibility"""
+    torch.manual_seed(seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+    np.random.seed(seed)
+    torch.backends.cudnn.deterministic = True 
+    torch.backends.cudnn.benchmark = False
 
 
 def D_train(x, G, D, D_optimizer, criterion, device):
@@ -49,7 +59,6 @@ def G_train(x, G, D, G_optimizer, criterion, device):
     G_optimizer.step()
         
     return G_loss.data.item()
-
 
 
 def save_models(G, D, folder):
