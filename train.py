@@ -1,6 +1,8 @@
+import random
 import torch
 import os
 from tqdm import trange
+import numpy as np
 import argparse
 from torchvision import datasets, transforms
 import torch.nn as nn
@@ -8,7 +10,11 @@ import torch.optim as optim
 from model import Generator, Discriminator
 from utils import D_train, G_train, save_models
 
+from utils import set_seed
+
 if __name__ == '__main__':
+    set_seed()
+    
     parser = argparse.ArgumentParser(description='Train GAN on MNIST.')
     parser.add_argument("--epochs", type=int, default=100, help="Number of epochs for training.")
     parser.add_argument("--lr", type=float, default=0.0002, help="Learning rate.")
