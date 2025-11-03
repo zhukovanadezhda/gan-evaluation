@@ -1,13 +1,17 @@
+import random
 import torch 
 import torchvision
 import os
 import argparse
+import numpy as np
 
 
 from model import Generator
-from utils import load_model
+from utils import load_model, set_seed
 
 if __name__ == '__main__':
+    set_seed()
+
     parser = argparse.ArgumentParser(description='Generate Normalizing Flow.')
     parser.add_argument("--batch_size", type=int, default=2048,
                       help="The batch size to use for training.")
@@ -36,8 +40,6 @@ if __name__ == '__main__':
     model.eval()
 
     print('Model loaded.')
-
-
 
     print('Start Generating')
     os.makedirs('samples', exist_ok=True)
