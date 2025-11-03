@@ -1,5 +1,4 @@
-#!/bin/bash
-name="test_train_datalab"
+name="train_gan"
 outdir="outputs"
 n_gpu=1
 export DATA="/projects/m25146/data/"
@@ -32,10 +31,12 @@ log "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 # Train GAN model
 log "Training model"
 python train.py \
-  --epochs 20 \
+  --epochs 50 \
   --batch_size 128 \
-  --lr 2e-4 \
-  --gpus ${n_gpu}
+  --lambda_pr 1.0 \
+  --gp_weight 5.0 \
+  --tb_dir runs/pr_lambda1 \
+  --gpus ${n_gpu} &> ${outdir}/training_${SLURM_JOB_ID}.out
 
 log "Training done."
 EOT
