@@ -1,11 +1,20 @@
+import argparse
+import csv
+import glob
+import os
 import torch
 import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.cluster import KMeans
+from torchvision import datasets, transforms
+from torchvision.io import read_image
+
 from metrics.train_mnist_embedder import LeNetEmbedder, load_embedder
+from utils import set_seed
 
 # Based on Sajjadi et al., "Assessing Generative Models via Precision and Recall" (NeurIPS 2018)
 # Implementation inspired by Alex Vérine et al., "λ-PR Divergence GANs" — https://github.com/AlexVerine/RejectBigGan
+
 
 def get_features(model, images, device):
     """
@@ -48,6 +57,7 @@ def prd_from_hist(p, q, num_angles=100, epsilon=1e-10):
         recalls.append(rec)
     return np.array(precisions), np.array(recalls)
 
+
 def compute_prd_from_embeddings(real_feats, gen_feats, k=30, n_init=10, seed=42):
     """
     Compute PRD curve directly from precomputed embeddings.
@@ -86,7 +96,8 @@ def compute_prd(real_imgs, gen_imgs, embed_fn, device, k=30, n_init=10, seed=42)
 
     return compute_prd_from_embeddings(real_feats, gen_feats, k=k, n_init=n_init, seed=seed)
 
-def plot_prd(prec, rec, label=None):
+
+def plot_prd(prec, rec, output_dir, label=None):
     """
     Plot PRD curve.
     """
@@ -98,7 +109,8 @@ def plot_prd(prec, rec, label=None):
     plt.grid(True, linestyle='--', alpha=0.4)
     if label:
         plt.legend()
-    plt.show()
+    plt.savefig(output_dir, bbox_inches="tight", dpi=150)
+    plt.close()
 
 
 @torch.no_grad()
@@ -116,13 +128,98 @@ def embed_fn_lenet(imgs, device, batch_size=512):
     return np.concatenate(feats, axis=0)
 
 
-# Example usage
+def parse_args():
+    parser = argparse.ArgumentParser(
+        description="Compute PRD curves using a trained embedder."
+        )
+    parser.add_argument(
+        "--real_mnist",
+        action="store_true",
+        help="Use MNIST test set as real images."
+    )
+    parser.add_argument(
+        "--real_dir",
+        type=str,
+        help="Path to directory with real images."
+    )
+    parser.add_argument(
+        "--gen_dir",
+        type=str,
+        required=True,
+        help="Directory with generated images."
+    )
+    parser.add_argument(
+        "--embedder",
+        type=str,
+        default="checkpoints/embedder.pt",
+        help="Path to embedder model."
+    )
+    parser.add_argument(
+        "--out",
+        type=str,
+        required=True,
+        help="Output path for PRD plot (e.g. outputs/prd_curve.png)."
+    )
+    parser.add_argument(
+        "--kmeans",
+        type=int,
+        default=30
+    )
+    parser.add_argument(
+        "--limit",
+        type=int,
+        default=None,
+        help="Optional max number of images from each set."
+        )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
+    set_seed()
+
+    args = parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-    N = 5000
-    real_imgs = torch.rand(N, 1, 28, 28)           # replace with real MNIST batch
-    gen_imgs  = torch.rand(N, 1, 28, 28)           # replace with GAN samples
+    # Load real images
+    if args.real_mnist:
+        tfm = transforms.Compose([transforms.ToTensor()])
+        ds = datasets.MNIST(
+            root="data", train=False, transform=tfm, download=True
+        )
+        real_imgs = torch.stack(
+            [ds[i][0] for i in range(len(ds) if args.limit is None else min(args.limit, len(ds)))],
+            dim=0 
+        )
+    else:
+        paths = sorted(glob.glob(os.path.join(args.real_dir, "*.png")))
+        if args.limit:
+            paths = paths[:args.limit]
+        
+        # Read and convert images to grayscale
+        real_imgs = torch.stack([
+            read_image(p).float() / 255.0 for p in paths
+        ], dim=0)
 
-    prec, rec = compute_prd(real_imgs, gen_imgs, embed_fn_lenet, device, k=20)
-    plot_prd(prec, rec, label="Example λ=1")
+        # Ensure the images are grayscale [N, 1, 28, 28]
+        if real_imgs.shape[1] == 3:
+            real_imgs = real_imgs.sum(dim=1, keepdim=True)
+
+    # Load generated images
+    gen_paths = sorted(glob.glob(os.path.join(args.gen_dir, "*.png")))
+    if args.limit:
+        gen_paths = gen_paths[:args.limit]
+    gen_imgs = torch.stack([read_image(p).float() / 255.0 for p in gen_paths], dim=0)
+
+    # Ensure generated images are grayscale [N,1,28,28]
+    if gen_imgs.shape[1] == 3:
+        gen_imgs = gen_imgs.sum(dim=1, keepdim=True)
+
+    # Compute PRD
+    prec, rec = compute_prd(
+        real_imgs, gen_imgs, embed_fn_lenet, device, k=args.kmeans
+        )
+
+    # Save outputs
+    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    plot_prd(prec, rec, args.out)
+
