@@ -9,7 +9,7 @@ outdir="outputs"
 #SBATCH -N 1
 #SBATCH -c 28
 #SBATCH --gres=gpu:1
-#SBATCH --time=00:03:00
+#SBATCH --time=00:10:00
 #SBATCH --mem=256G
 #SBATCH --account=m25146              # Your project account
 #SBATCH --job-name=generation         # Job name
