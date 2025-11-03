@@ -7,7 +7,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.cluster import KMeans
 from torchvision import datasets, transforms
-from torchvision.io import read_image
+from torchvision.io import read_image, ImageReadMode
 
 from metrics.train_mnist_embedder import LeNetEmbedder, load_embedder
 from utils import set_seed
@@ -40,7 +40,6 @@ def histogram(X, centers):
     hist = hist.astype(np.float64)
     hist /= (hist.sum() + 1e-12)
     return hist
-
 
 
 def prd_from_hist(p, q, num_angles=100, epsilon=1e-10):
@@ -176,50 +175,35 @@ def parse_args():
 
 if __name__ == "__main__":
     set_seed()
-
     args = parse_args()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # Load real images
     if args.real_mnist:
-        tfm = transforms.Compose([transforms.ToTensor()])
         ds = datasets.MNIST(
-            root="data", train=False, transform=tfm, download=True
-        )
-        real_imgs = torch.stack(
-            [ds[i][0] for i in range(len(ds) if args.limit is None else min(args.limit, len(ds)))],
-            dim=0 
-        )
+            root="data",
+            train=False,
+            transform=transforms.ToTensor(),
+            download=True
+            )
+        n = len(ds) if args.limit is None else min(args.limit, len(ds))
+        real_imgs = torch.stack([ds[i][0] for i in range(n)], dim=0)
     else:
-        paths = sorted(glob.glob(os.path.join(args.real_dir, "*.png")))
-        if args.limit:
-            paths = paths[:args.limit]
-        
-        # Read and convert images to grayscale
-        real_imgs = torch.stack([
-            read_image(p).float() / 255.0 for p in paths
-        ], dim=0)
-
-        # Ensure the images are grayscale [N, 1, 28, 28]
-        if real_imgs.shape[1] == 3:
-            real_imgs = real_imgs.sum(dim=1, keepdim=True)
+        real_imgs = load_images_from_dir(args.real_dir, args.limit)
 
     # Load generated images
-    gen_paths = sorted(glob.glob(os.path.join(args.gen_dir, "*.png")))
-    if args.limit:
-        gen_paths = gen_paths[:args.limit]
-    gen_imgs = torch.stack([read_image(p).float() / 255.0 for p in gen_paths], dim=0)
+    gen_imgs = load_images_from_dir(args.gen_dir, args.limit)
 
-    # Ensure generated images are grayscale [N,1,28,28]
-    if gen_imgs.shape[1] == 3:
-        gen_imgs = gen_imgs.sum(dim=1, keepdim=True)
+    # Match counts
+    n = min(real_imgs.size(0), gen_imgs.size(0))
+    real_imgs = real_imgs[:n]
+    gen_imgs = gen_imgs[:n]
 
-    # Compute PRD
+    # Compute PRD curve
     prec, rec = compute_prd(
         real_imgs, gen_imgs, embed_fn_lenet, device, k=args.kmeans
         )
 
-    # Save outputs
+    # Save results
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     plot_prd(prec, rec, args.out)
-
