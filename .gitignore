@@ -34,7 +34,6 @@ Thumbs.db
 # Data / models / outputs
 data/
 runs/
-checkpoints/
 outputs/
 samples/
 *.pt
