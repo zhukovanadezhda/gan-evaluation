@@ -16,10 +16,30 @@ if __name__ == '__main__':
     set_seed()
     
     parser = argparse.ArgumentParser(description='Train GAN on MNIST.')
-    parser.add_argument("--epochs", type=int, default=100, help="Number of epochs for training.")
-    parser.add_argument("--lr", type=float, default=0.0002, help="Learning rate.")
-    parser.add_argument("--batch_size", type=int, default=64, help="Size of mini-batches for SGD.")
-    parser.add_argument("--gpus", type=int, default=-1, help="Number of GPUs to use (-1 for all available).")
+    parser.add_argument(
+        "--epochs",
+        type=int,
+        default=100,
+        help="Number of epochs for training."
+        )
+    parser.add_argument(
+        "--lr",
+        type=float,
+        default=0.0002,
+        help="Learning rate."
+        )
+    parser.add_argument(
+        "--batch_size",
+        type=int,
+        default=64,
+        help="Size of mini-batches for SGD."
+    )
+    parser.add_argument(
+        "--gpus",
+        type=int,
+        default=-1,
+        help="Number of GPUs to use (-1 for all available)."
+    )
     args = parser.parse_args()
 
     to_download=False
@@ -39,9 +59,6 @@ if __name__ == '__main__':
         device = torch.device("cpu")
         device_type = "cpu"
         print(f"Using device: CPU")
-        
-
-    
 
     # Create directories
     os.makedirs('checkpoints', exist_ok=True)
@@ -62,7 +79,7 @@ if __name__ == '__main__':
         dataset=train_dataset,
         batch_size=args.batch_size,
         shuffle=True,
-        num_workers=4,  # Use multiple workers for data loading
+        num_workers=4,   # Use multiple workers for data loading
         pin_memory=True  # Faster data transfer to GPU
     )
     test_loader = torch.utils.data.DataLoader(
@@ -90,7 +107,6 @@ if __name__ == '__main__':
     criterion = nn.BCELoss()
     G_optimizer = optim.Adam(G.parameters(), lr=args.lr)
     D_optimizer = optim.Adam(D.parameters(), lr=args.lr)
-
 
     print('Start training:')
     n_epoch = args.epochs
