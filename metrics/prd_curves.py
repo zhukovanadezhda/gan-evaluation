@@ -1,15 +1,15 @@
 import argparse
-import csv
 import glob
 import os
 import torch
+
 import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.cluster import KMeans
+from PIL import Image
 from torchvision import datasets, transforms
-from torchvision.io import read_image, ImageReadMode
 
-from metrics.train_mnist_embedder import LeNetEmbedder, load_embedder
+from metrics.train_mnist_embedder import load_embedder
 from utils import set_seed
 
 # Based on Sajjadi et al., "Assessing Generative Models via Precision and Recall" (NeurIPS 2018)
@@ -126,6 +126,23 @@ def embed_fn_lenet(imgs, device, batch_size=512):
         feats.append(f.cpu().numpy())
     return np.concatenate(feats, axis=0)
 
+def load_images_from_dir(folder, limit=None):
+    """
+    Loads PNGs from a folder and converts them to
+    grayscale tensors in [0,1], shape [N,1,28,28].
+    """
+    paths = sorted(glob.glob(os.path.join(folder, "*.png")))
+    if limit is not None:
+        paths = paths[:limit]
+
+    transform = transforms.Compose([
+        transforms.Grayscale(num_output_channels=1),  # ensures 1 channel
+        transforms.ToTensor(),                        # converts to [0,1]
+    ])
+
+    imgs = [transform(Image.open(p)) for p in paths]
+    return torch.stack(imgs, dim=0) 
+
 
 def parse_args():
     parser = argparse.ArgumentParser(
@@ -202,7 +219,7 @@ if __name__ == "__main__":
     # Compute PRD curve
     prec, rec = compute_prd(
         real_imgs, gen_imgs, embed_fn_lenet, device, k=args.kmeans
-        )
+    )
 
     # Save results
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
