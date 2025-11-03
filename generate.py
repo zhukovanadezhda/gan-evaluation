@@ -52,8 +52,10 @@ if __name__ == '__main__':
             x = x.reshape(args.batch_size, 28, 28)
             for k in range(x.shape[0]):
                 if n_samples<10000:
-                    torchvision.utils.save_image(x[k:k+1], os.path.join('samples', f'{n_samples}.png'))         
+                    # The generated images are in [-1, 1], rescale to [0, 1]
+                    img = (x[k:k+1] + 1) / 2
+                    torchvision.utils.save_image(
+                        img, os.path.join('samples', f'{n_samples}.png')
+                        )         
                     n_samples += 1
 
-
-    
