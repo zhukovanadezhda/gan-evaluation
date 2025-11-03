@@ -4,7 +4,7 @@ import torch.nn.functional as F
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
 
-
+from utils import set_seed
 
 # Simple CNN for MNIST
 class LeNetEmbedder(nn.Module):
@@ -40,6 +40,7 @@ def save_embedder(net, path="checkpoints/embedder.pt"):
 
 def train(epochs=5, lr=1e-3, batch_size=128, path="checkpoints/embedder.pt"):
     """Train LeNet embedder on MNIST and save to <path>."""
+    set_seed()
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     # MNIST as [0,1] floats
