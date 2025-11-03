@@ -35,6 +35,8 @@ Thumbs.db
 data/
 runs/
 checkpoints/
+outputs/
+samples/
 *.pt
 *.pth
 *.ckpt
