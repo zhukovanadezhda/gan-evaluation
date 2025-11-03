@@ -2,6 +2,8 @@ import torch
 import os
 import numpy as np
 
+from model import Generator
+
 
 def set_seed(seed=42):
     """Set the seed for reproducibility"""
@@ -13,61 +15,35 @@ def set_seed(seed=42):
     torch.backends.cudnn.benchmark = False
 
 
-def D_train(x, G, D, D_optimizer, criterion, device):
-    #=======================Train the discriminator=======================#
-    D.zero_grad()
-
-    # train discriminator on real
-    x_real = x.to(device)
-    y_real = torch.ones(x.shape[0], 1, device=device)
-
-    D_output = D(x_real)
-    D_real_loss = criterion(D_output, y_real)
-    D_real_score = D_output
-
-    # train discriminator on fake
-    z = torch.randn(x.shape[0], 100, device=device)
-    x_fake = G(z)
-    y_fake = torch.zeros(x.shape[0], 1, device=device)
-
-    D_output = D(x_fake)
-    
-    D_fake_loss = criterion(D_output, y_fake)
-    D_fake_score = D_output
-
-    # gradient backprop & optimize ONLY D's parameters
-    D_loss = D_real_loss + D_fake_loss
-    D_loss.backward()
-    D_optimizer.step()
-        
-    return  D_loss.data.item()
+def save_discriminator(D, folder, filename: str = "D.pth"):
+    """Save discriminator to checkpoints."""
+    os.makedirs(folder, exist_ok=True)
+    torch.save(D.state_dict(), os.path.join(folder, filename))
 
 
-def G_train(x, G, D, G_optimizer, criterion, device):
-    #=======================Train the generator=======================#
-    G.zero_grad()
-
-    z = torch.randn(x.shape[0], 100, device=device)
-    y = torch.ones(x.shape[0], 1, device=device)
-                 
-    G_output = G(z)
-    D_output = D(G_output)
-    G_loss = criterion(D_output, y)
-
-    # gradient backprop & optimize ONLY G's parameters
-    G_loss.backward()
-    G_optimizer.step()
-        
-    return G_loss.data.item()
+def save_generator(G, folder, filename: str = "G.pth"):
+    """Save generator to checkpoints."""
+    os.makedirs(folder, exist_ok=True)
+    torch.save(G.state_dict(), os.path.join(folder, filename))
 
 
-def save_models(G, D, folder):
-    torch.save(G.state_dict(), os.path.join(folder,'G.pth'))
-    torch.save(D.state_dict(), os.path.join(folder,'D.pth'))
+def load_generator(folder: str, device, filename: str = "G.pth"):
+    """Load fixed generator from checkpoints and freeze its params."""
+    ckpt_path = os.path.join(folder, filename)
+    if not os.path.isfile(ckpt_path):
+        raise FileNotFoundError(f"Generator checkpoint not found: {ckpt_path}")
 
+    mnist_dim = 784
+    G = Generator(g_output_dim=mnist_dim).to(device)
 
-def load_model(G, folder, device):
-    ckpt_path = os.path.join(folder,'G.pth')
-    ckpt = torch.load(ckpt_path, map_location=device)
-    G.load_state_dict({k.replace('module.', ''): v for k, v in ckpt.items()})
+    state = torch.load(ckpt_path, map_location=device)
+    # accept either plain state_dict or wrapped dict
+    state_dict = state.get("state_dict", state)
+    # strip 'module.' if saved under DataParallel
+    state_dict = {k.replace("module.", ""): v for k, v in state_dict.items()}
+    G.load_state_dict(state_dict, strict=True)
+
+    for p in G.parameters():
+        p.requires_grad_(False)
+    G.eval()
     return G
