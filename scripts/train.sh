@@ -9,10 +9,10 @@ export DATA="/projects/m25146/data/"
 #!/bin/bash
 #SBATCH -p mesonet 
 #SBATCH -N 1
-#SBATCH -c 28
+#SBATCH -c 8
 #SBATCH --gres=gpu:${n_gpu}
 #SBATCH --time=00:30:00
-#SBATCH --mem=256G
+#SBATCH --mem=20G
 #SBATCH --account=m25146              # Your project account 
 #SBATCH --job-name=${name}            # Job name
 #SBATCH --output=${outdir}/%x_%j.out  # Standard output and error log

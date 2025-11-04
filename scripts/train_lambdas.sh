@@ -6,19 +6,19 @@ outdir="outputs"
 export DATA="/projects/m25146/data/"
 
 # Lambdas for testing
-LAMBDAS=(0.01 0.05 0.2 0.5 1.0 2.0 5.0 10.0)
+LAMBDAS=(0.01 0.05 0.2 0.3 0.5 0.8 0.9 1.0 1.05)
 
 NUM_RUNS=${#LAMBDAS[@]}
-CONCURRENCY=8
+CONCURRENCY=10
 
 sbatch --array=0-$((NUM_RUNS-1))%${CONCURRENCY} <<'EOT'
 #!/bin/bash
 #SBATCH -p mesonet
 #SBATCH -N 1
-#SBATCH -c 16
+#SBATCH -c 4
 #SBATCH --gres=gpu:1
 #SBATCH --time=00:30:00
-#SBATCH --mem=20G
+#SBATCH --mem=2G
 #SBATCH --account=m25146
 #SBATCH --job-name=train_lpr_gan
 #SBATCH --output=outputs/%x_%A_%a.out
@@ -33,7 +33,7 @@ export DATA="/projects/m25146/data/"
 
 log(){ echo -e "[$(date '+%Y-%m-%d %H:%M:%S')] $*"; }
 
-LAMBDAS=(0.01 0.05 0.2 0.5 1.0 2.0 5.0 10.0)
+LAMBDAS=(0.01 0.05 0.2 0.3 0.5 0.8 0.9 1.0 1.05)
 LAMBDA_PR="${LAMBDAS[$SLURM_ARRAY_TASK_ID]}"
 
 # Constant Hyperparams
