@@ -1,16 +1,16 @@
 job:
-  slurm_job_id: 25472
-  slurm_array_id: 6
+  slurm_job_id: 25664
+  slurm_array_id: 4
 train:
   epochs: 100
   batch_size: 128
   z_dim: 100
-  lambda_pr: 5.0
+  lambda_pr: 0.5
   d_steps: 5
   g_steps: 1
   gp_weight: 5.0
   gp_center: 1.0
   gp_mode: interpolate
 outputs:
-  checkpoints_dir: checkpoints/25472_lambda=5.0
-  tensorboard_dir: runs/25472_lambda=5.0
+  checkpoints_dir: checkpoints/25664_lambda=0.5
+  tensorboard_dir: runs/25664_lambda=0.5

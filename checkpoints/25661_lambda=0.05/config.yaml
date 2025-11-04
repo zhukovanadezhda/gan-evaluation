@@ -1,5 +1,5 @@
 job:
-  slurm_job_id: 25467
+  slurm_job_id: 25661
   slurm_array_id: 1
 train:
   epochs: 100
@@ -12,5 +12,5 @@ train:
   gp_center: 1.0
   gp_mode: interpolate
 outputs:
-  checkpoints_dir: checkpoints/25467_lambda=0.05
-  tensorboard_dir: runs/25467_lambda=0.05
+  checkpoints_dir: checkpoints/25661_lambda=0.05
+  tensorboard_dir: runs/25661_lambda=0.05
