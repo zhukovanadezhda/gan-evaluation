@@ -1,4 +1,4 @@
-name="train_gan"
+name="train_lpr_gan"
 outdir="outputs"
 n_gpu=1
 export DATA="/projects/m25146/data/"
@@ -14,7 +14,7 @@ export DATA="/projects/m25146/data/"
 #SBATCH --time=00:05:00
 #SBATCH --mem=256G
 #SBATCH --account=m25146              # Your project account 
-#SBATCH --job-name=gan_train          # Job name
+#SBATCH --job-name=${name}            # Job name
 #SBATCH --output=${outdir}/%x_%j.out  # Standard output and error log
 #SBATCH --error=${outdir}/%x_%j.err   # Error log
 
@@ -28,15 +28,37 @@ log() { echo -e "[\$(date '+%Y-%m-%d %H:%M:%S')] \$*"; }
 log "Python: \$(which python)"
 log "CUDA_VISIBLE_DEVICES=\$CUDA_VISIBLE_DEVICES"
 
-# Train GAN model
-log "Training model"
+# ----- Train GAN model -----
+# Hyperparameters
+EPOCHS=100
+BATCH_SIZE=128
+Z_DIM=100
+LAMBDA_PR=1.0
+D_STEPS=5
+G_STEPS=1
+GP_WEIGHT=5.0
+GP_CENTER=1.0
+GP_MODE="interpolate"
+
+# Job-scoped outputs
+TB_DIR="runs/\${SLURM_JOB_NAME}_\${SLURM_JOB_ID}"
+OUT_DIR="checkpoints/\${SLURM_JOB_ID}"
+
+# Start training
+log "Starting training…"
 python train.py \
-  --epochs 50 \
-  --batch_size 128 \
-  --lambda_pr 1.0 \
-  --gp_weight 5.0 \
-  --tb_dir runs/pr_lambda1 \
-  --gpus ${n_gpu} &> ${outdir}/training_${SLURM_JOB_ID}.out
+  --epochs "\$EPOCHS" \
+  --batch_size "\$BATCH_SIZE" \
+  --z_dim "\$Z_DIM" \
+  --lambda_pr "\$LAMBDA_PR" \
+  --d_steps "\$D_STEPS" \
+  --g_steps "\$G_STEPS" \
+  --gp_weight "\$GP_WEIGHT" \
+  --gp_center "\$GP_CENTER" \
+  --gp_mode "\$GP_MODE" \
+  --tb_dir "\$TB_DIR" \
+  --out_dir "\$OUT_DIR" \
+  --gpus 1 \
 
 log "Training done."
 EOT
