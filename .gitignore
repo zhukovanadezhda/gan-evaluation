@@ -16,6 +16,7 @@ dist/
 
 # Logs and temporary files
 *.log
+*.err
 *.tmp
 *.out
 
