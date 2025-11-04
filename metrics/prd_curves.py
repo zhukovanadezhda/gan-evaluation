@@ -1,4 +1,5 @@
 import argparse
+import json
 import glob
 import os
 import torch
@@ -111,6 +112,21 @@ def plot_prd(prec, rec, output_dir, label=None):
     plt.close()
 
 
+def save_prd_data(stem_path, prec, rec, meta):
+    """Write NPZ and CSV next to the plot."""
+    # .npz with arrays + meta as JSON string
+    np.savez(stem_path + ".npz",
+             precision=prec,
+             recall=rec,
+             meta=json.dumps(meta))
+    # .csv with two columns: recall, precision
+    csv_path = stem_path + ".csv"
+    with open(csv_path, "w") as f:
+        f.write("recall,precision\n")
+        for r, p in zip(rec, prec):
+            f.write(f"{r:.8f},{p:.8f}\n")
+
+
 @torch.no_grad()
 def embed_fn_lenet(imgs, device, batch_size=512, embed_path="checkpoints/embedder.pt"):
     """
@@ -124,6 +140,7 @@ def embed_fn_lenet(imgs, device, batch_size=512, embed_path="checkpoints/embedde
         f = f / (f.norm(dim=1, keepdim=True) + 1e-8)
         feats.append(f.cpu().numpy())
     return np.concatenate(feats, axis=0)
+
 
 def load_images_from_dir(folder, limit=None):
     """
@@ -223,3 +240,15 @@ if __name__ == "__main__":
     # Save results
     os.makedirs(os.path.dirname(args.out), exist_ok=True)
     plot_prd(prec, rec, args.out)
+
+    stem = os.path.splitext(args.out)[0]
+    meta = {
+        "kmeans": args.kmeans,
+        "limit": args.limit,
+        "n_used": int(n),
+        "gen_dir": os.path.abspath(args.gen_dir),
+        "device": str(device),
+    }
+    save_prd_data(stem, prec, rec, meta)
+    print(f"PRD plot: {args.out}")
+    print(f"PRD data: {stem}.npz and {stem}.csv")
