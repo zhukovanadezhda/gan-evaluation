@@ -66,12 +66,11 @@ def compute_prd_from_embeddings(real_feats, gen_feats, k=30, n_init=10, seed=42)
       3. Compute PRD curve.
     Returns: (precision, recall) as NumPy arrays.
     """
-    X = np.concatenate([real_feats, gen_feats], axis=0)
-    kmeans = KMeans(n_clusters=k, n_init=n_init, random_state=seed).fit(X)
+    kmeans = KMeans(n_clusters=k, n_init=n_init, random_state=seed).fit(real_feats)
     centers = kmeans.cluster_centers_
 
     p = histogram(real_feats, centers)
-    q = histogram(gen_feats, centers)
+    q = histogram(gen_feats,  centers)
 
     return prd_from_hist(p, q)
 
