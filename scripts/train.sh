@@ -11,7 +11,7 @@ export DATA="/projects/m25146/data/"
 #SBATCH -N 1
 #SBATCH -c 28
 #SBATCH --gres=gpu:${n_gpu}
-#SBATCH --time=00:05:00
+#SBATCH --time=00:30:00
 #SBATCH --mem=256G
 #SBATCH --account=m25146              # Your project account 
 #SBATCH --job-name=${name}            # Job name
@@ -58,7 +58,7 @@ python train.py \
   --gp_mode "\$GP_MODE" \
   --tb_dir "\$TB_DIR" \
   --out_dir "\$OUT_DIR" \
-  --gpus 1 \
+  --gpus 1
 
 log "Training done."
 EOT
