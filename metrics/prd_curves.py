@@ -75,7 +75,7 @@ def compute_prd_from_embeddings(real_feats, gen_feats, k=30, n_init=10, seed=42)
     return prd_from_hist(p, q)
 
 
-def compute_prd(real_imgs, gen_imgs, embed_fn, device, k=30, n_init=10, seed=42):
+def compute_prd(real_imgs, gen_imgs, embed_fn, device, k=30, n_init=10, seed=42, embed_path="checkpoints/embedder.pt"):
     """
     Compute PRD curve from image tensors using an embedding function.
     real_imgs, gen_imgs: torch.Tensors of shape [N, 1, 28, 28] in [0,1] (gray scale).
@@ -83,8 +83,8 @@ def compute_prd(real_imgs, gen_imgs, embed_fn, device, k=30, n_init=10, seed=42)
       2. Call compute_prd_from_embeddings() on those features.
     Returns: (precision, recall) as NumPy arrays.
     """
-    real_feats = embed_fn(real_imgs, device)
-    gen_feats  = embed_fn(gen_imgs,  device)
+    real_feats = embed_fn(real_imgs, device, embed_path=embed_path)
+    gen_feats  = embed_fn(gen_imgs,  device, embed_path=embed_path)
 
     # convert to NumPy if needed
     if isinstance(real_feats, torch.Tensor):
@@ -112,11 +112,11 @@ def plot_prd(prec, rec, output_dir, label=None):
 
 
 @torch.no_grad()
-def embed_fn_lenet(imgs, device, batch_size=512):
+def embed_fn_lenet(imgs, device, batch_size=512, embed_path="checkpoints/embedder.pt"):
     """
     imgs in [0,1], shape [N,1,28,28]; returns L2-normalized 128-d features (NumPy).
     """
-    net, device = load_embedder("checkpoints/embedder.pt", device=device)
+    net, device = load_embedder(embed_path, device=device)
     feats = []
     for i in range(0, imgs.size(0), batch_size):
         b = imgs[i:i+batch_size].to(device)
@@ -217,7 +217,7 @@ if __name__ == "__main__":
 
     # Compute PRD curve
     prec, rec = compute_prd(
-        real_imgs, gen_imgs, embed_fn_lenet, device, k=args.kmeans
+        real_imgs, gen_imgs, embed_fn_lenet, device, k=args.kmeans, embed_path=args.embedder
     )
 
     # Save results
