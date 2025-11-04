@@ -16,7 +16,7 @@ import torch
 import torchvision
 
 from model import Generator
-from utils import set_seed, load_generator
+from utils import set_seed, load_generator_from_cpt
 
 
 # Set up logging
@@ -120,6 +120,12 @@ def parse_args() -> argparse.Namespace:
         default=0,
         help="Start filename index (for resume/append)."
     )
+    parser.add_argument(
+        "--generator_name",
+        type=str,
+        default="G.pth",
+        help="Generator checkpoint filename."
+    )
     return parser.parse_args()
 
 
@@ -130,7 +136,7 @@ def main() -> None:
     device = get_device()
 
     logger.info("Loading Generator.")
-    G = load_generator(args.ckpt, device)
+    G = load_generator_from_cpt(args.ckpt, device, args.generator_name, freeze=True)
     logger.info("Generator loaded.")
 
     sample_and_save(

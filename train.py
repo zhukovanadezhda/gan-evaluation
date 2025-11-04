@@ -10,7 +10,7 @@ import os
 import sys
 import argparse
 import logging
-from typing import Tuple, Optional
+from typing import Tuple
 
 import torch
 import torch.optim as optim
@@ -19,8 +19,8 @@ from torch.utils.tensorboard import SummaryWriter
 from torchvision import datasets, transforms
 from tqdm import tqdm
 
-from model import Discriminator
-from utils import set_seed, load_generator, save_discriminator
+from model import Discriminator, Generator
+from utils import set_seed, save_discriminator, save_generator, load_generator_from_cpt
 from losses import load_loss, gradient_penalty
 
 
@@ -84,28 +84,41 @@ def get_dataloaders(
 
 def build_models(
     device: torch.device,
+    load_generator: bool = False,
+    checkpoint_dir: str | None = None,
+    generator_name: str | None = None,
     mnist_dim: int = 784,
-    g_ckpt_dir: str = "checkpoints",
     dp_replicate: bool = False
     ) -> Tuple[torch.nn.Module, torch.nn.Module]:
     """
-    Build and return (G_frozen, D_trainable).
+    Build and return (G_trainable, D_trainable).
     Args:
       device      : torch device
       mnist_dim   : dimension of MNIST (784)
-      g_ckpt_dir  : folder with generator checkpoint G.pth
+      load_generator: if True, load generator from checkpoints
+      checkpoint_dir: directory for loading generator checkpoint
+      generator_name: filename of generator checkpoint
       dp_replicate: if True, wrap models in DataParallel if multiple GPUs
 
     Returns: 
       (G_frozen, D_trainable)
     """
-    G = load_generator(g_ckpt_dir, device)              # loads and freezes G
-    D = Discriminator(mnist_dim).to(device)
+    if load_generator:
+        if generator_name is None or checkpoint_dir is None:
+            raise ValueError("generator_name and checkpoint_dir must be provided when load_generator is True.")
+        G = load_generator_from_cpt(checkpoint_dir, device, generator_name, freeze=False)
+    else:
+        G = Generator(g_output_dim=mnist_dim).to(device)
+    D = Discriminator(d_input_dim=mnist_dim).to(device)
     if dp_replicate and torch.cuda.device_count() > 1:
         G = torch.nn.DataParallel(G)
         D = torch.nn.DataParallel(D)
 
     return G, D
+
+def _toggle_grad(module: torch.nn.Module, flag: bool) -> None:
+    for p in module.parameters():
+        p.requires_grad_(flag)
 
 
 def discriminator_step(
@@ -119,20 +132,39 @@ def discriminator_step(
     gp_weight: float = 10.0,
     gp_center: float = 1.0,
     gp_mode: str = "interpolate"
-    ) -> float:
+) -> float:
     """
-    One optimization step for the discriminator using λ-PR discriminator loss.
+    Perform one discriminator optimization step using the λ-PR discriminator loss.
+
+    Args:
+        D: Discriminator network (outputs raw logits).
+        G: Generator network (used to create fake samples, not updated during this step).
+        batch_real: Batch of real samples flattened (B, N) or not (B, C, H, W).
+        z_dim: Dimensionality of latent noise vector.
+        device: Device on which to perform computation.
+        dis_loss_fn: Discriminator loss function (λ-PR version).
+        optimizer: Optimizer for the discriminator.
+        gp_weight: Weight for gradient penalty term (default=10.0).
+        gp_center: Target gradient norm (default=1.0).
+        gp_mode: Mode for gradient penalty ("interpolate", "real", "fake").
+
+    Returns:
+        Scalar float loss value for the discriminator.
     """
-    # Prepare real samples
-    mnist_dim = batch_real.numel() // batch_real.size(0)
-    x_real = batch_real.view(-1, mnist_dim).to(device)
+    # Enable D grads
+    _toggle_grad(D, True)
+    D.train()
+    G.eval()
+
+    # Prepare real and fake samples (flatten if needed)
+    x_real = batch_real.flatten(start_dim=1).to(device) # B x 784
 
     # Generate fake samples
     with torch.no_grad():
         z = torch.randn(x_real.size(0), z_dim, device=device)
         x_fake = G(z)
 
-    # Discriminator outputs
+    # Discriminator forward pass
     T_real = D(x_real)
     T_fake = D(x_fake)
 
@@ -140,24 +172,75 @@ def discriminator_step(
     L_real, L_fake = dis_loss_fn(T_fake, T_real)
     loss_D = L_real + L_fake
 
-    # Add optional gradient penalty
+    # Add gradient penalty (optional)
     if gp_weight and gp_weight > 0.0:
         # Compute gradient penalty (multiplied by gp_weight inside function)
         gp = gradient_penalty(
             D, x_real, x_fake,
-            gamma=gp_weight,      # weight of GP term
-            center=gp_center,     # target norm (1.0 typical)
-            mode=gp_mode          # "interpolate" | "real" | "fake"
+            gamma=gp_weight,    # weight of GP term
+            center=gp_center,   # target norm (1.0 typical)
+            mode=gp_mode        # "interpolate" | "real" | "fake"
         )
         loss_D = loss_D + gp
 
-    # Optimize discriminator
+    # Backpropagation & optimizer step
     optimizer.zero_grad(set_to_none=True)
     loss_D.backward()
     optimizer.step()
 
     return float(loss_D.item())
 
+
+def generator_step(
+    D: torch.nn.Module,
+    G: torch.nn.Module,
+    batch_size: int,
+    z_dim: int,
+    device: torch.device,
+    gen_loss_fn,
+    optimizer: optim.Optimizer
+) -> float:
+    """
+    Perform one generator optimization step using the λ-PR generator loss.
+
+    Args:
+        D: Discriminator network (kept frozen during this step).
+        G: Generator network to be updated.
+        batch_size: Number of samples to generate.
+        z_dim: Dimensionality of latent noise vector.
+        device: Device on which to perform computation.
+        gen_loss_fn: Generator loss function (λ-PR version).
+        optimizer: Optimizer for the generator.
+
+    Returns:
+        Scalar float loss value for the generator.
+    """
+    # Freeze D params
+    _toggle_grad(D, False)
+    D.eval() 
+
+    G.train()
+
+    # Generate fake samples
+    z = torch.randn(batch_size, z_dim, device=device)
+    x_fake = G(z)
+
+    # Discriminator forward pass (frozen D)
+    T_fake = D(x_fake)
+
+    # Compute λ-PR generator loss
+    loss_G = gen_loss_fn(T_fake)
+
+    # Backpropagation & optimizer step
+    optimizer.zero_grad(set_to_none=True)
+    loss_G.backward()
+    optimizer.step()
+
+    # Unfreeze D params
+    _toggle_grad(D, True)
+    D.train()
+
+    return float(loss_G.item())
 
 def train_one_epoch(
     epoch: int,
@@ -167,46 +250,65 @@ def train_one_epoch(
     device: torch.device,
     z_dim: int,
     dis_loss_fn,
-    optimizer: optim.Optimizer,
+    gen_loss_fn,
+    optD: optim.Optimizer,
+    optG: optim.Optimizer,
     logger: logging.Logger,
     tb_writer=None,
     gp_weight: float = 10.0,
     gp_center: float = 1.0,
-    gp_mode: str = "interpolate"
-    ) -> float:
-    # Train discriminator for one epoch
-    D.train()
-    # Reset running loss
-    running = 0.0
+    gp_mode: str = "interpolate",
+    d_steps: int = 1,
+    g_steps: int = 1,
+) -> Tuple[float, float]:
+    """
+    Train discriminator and generator for one epoch.
+    """
+    D.train(); G.train()
+    running_D = 0.0
+    running_G = 0.0
+
     # Define progress bar
     pbar = tqdm(train_loader, desc=f"Epoch {epoch}", leave=False)
 
     for it, (x, _) in enumerate(pbar, start=1):
-        # One discriminator step
-        loss = discriminator_step(
-            D=D, G=G, batch_real=x, z_dim=z_dim, device=device,
-            dis_loss_fn=dis_loss_fn, optimizer=optimizer,
-            gp_weight=gp_weight, gp_center=gp_center, gp_mode=gp_mode
-        )
-        # Update running loss
-        running += loss
-        pbar.set_postfix(loss=f"{loss:.4f}")
+        # Discriminator updates
+        last_D = 0.0
+        for _ in range(d_steps):
+            last_D = discriminator_step(
+                D=D, G=G, batch_real=x, z_dim=z_dim, device=device,
+                dis_loss_fn=dis_loss_fn, optimizer=optD,
+                gp_weight=gp_weight, gp_center=gp_center, gp_mode=gp_mode
+            )
+            running_D += last_D
 
-        # Log to TensorBoard
+        # Generator updates
+        bs = x.size(0)
+        last_G = 0.0
+        for _ in range(g_steps):
+            last_G = generator_step(
+                D=D, G=G, batch_size=bs, z_dim=z_dim, device=device,
+                gen_loss_fn=gen_loss_fn, optimizer=optG
+            )
+            running_G += last_G
+
+        pbar.set_postfix(D=f"{last_D:.4f}", G=f"{last_G:.4f}")
+
         if tb_writer is not None:
             global_step = (epoch - 1) * len(train_loader) + it
-            tb_writer.add_scalar("train/discriminator_loss", loss, global_step)
+            tb_writer.add_scalar("train/D_loss", last_D, global_step)
+            tb_writer.add_scalar("train/G_loss", last_G, global_step)
 
-    # Compute average loss over epoch
-    avg = running / len(train_loader)
-    logger.info(f"[Epoch {epoch:03d}] discriminator_loss={avg:.4f}")
-
-    return avg
+    # Averages per dataloader iteration (not per update)
+    avg_D = running_D / len(train_loader)
+    avg_G = running_G / len(train_loader)
+    logger.info(f"[Epoch {epoch:03d}] D={avg_D:.4f} | G={avg_G:.4f}")
+    return avg_D, avg_G
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description="Train λ-PR critic on MNIST with frozen Generator."
+        description="Train λ-PR GAN on MNIST (λ-PR losses + optional GP)."
         )
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--lr", type=float, default=2e-4)
@@ -227,6 +329,15 @@ def parse_args() -> argparse.Namespace:
         default="interpolate",
         choices=["interpolate", "real", "fake"]
         )
+    parser.add_argument("--d_steps", type=int, default=1, help="D updates per batch")
+    parser.add_argument("--g_steps", type=int, default=1, help="G updates per batch")
+    parser.add_argument(
+        "--load_generator", 
+        action="store_true", 
+        default=False, 
+        help="Load generator from checkpoints"
+    )
+    parser.add_argument("--generator_name", type=str, default="G.pth", help="Path to generator checkpoint file")
     return parser.parse_args()
 
 
@@ -256,42 +367,57 @@ def main():
         f"Batches/epoch: {len(train_loader)}")
 
     # Build models
-    G, D = build_models(device, dp_replicate=(args.gpus > 1))
+    G, D = build_models(
+        device=device,
+        load_generator=args.load_generator,
+        generator_name=args.generator_name,
+        checkpoint_dir=args.out_dir,
+        mnist_dim=784,
+        dp_replicate=(args.gpus > 1)
+    )
 
-    logger.info("Loaded fixed G from checkpoints and initialized D.")
+    logger.info("Initialized G and D.")
 
-    # Define losses and optimizers
+    # λ-PR losses
     gen_loss_fn, dis_loss_fn = load_loss({"lambda": args.lambda_pr})
+
+    # Optimizers
     optD = optim.Adam(D.parameters(), lr=args.lr, betas=(0.5, 0.999))
+    optG = optim.Adam(G.parameters(), lr=args.lr, betas=(0.5, 0.999))
 
     # Training loop
-    logger.info(f"Start training discriminator with λ-PR loss. "
-                f"λ = {args.lambda_pr}")
+    logger.info(f"Start training λ-PR GAN (λ={args.lambda_pr}, d_steps={args.d_steps}, g_steps={args.g_steps})")
+
     try:
         for epoch in range(1, args.epochs + 1):
-            avg = train_one_epoch(
+            avgD, avgG = train_one_epoch(
                 epoch=epoch,
-                D=D,
-                G=G,
+                D=D, G=G,
                 train_loader=train_loader,
                 device=device,
                 z_dim=args.z_dim,
                 dis_loss_fn=dis_loss_fn,
-                optimizer=optD,
+                gen_loss_fn=gen_loss_fn,
+                optD=optD,
+                optG=optG,
                 logger=logger,
                 tb_writer=tb,
                 gp_weight=args.gp_weight,
                 gp_center=args.gp_center,
-                gp_mode=args.gp_mode
+                gp_mode=args.gp_mode,
+                d_steps=args.d_steps,
+                g_steps=args.g_steps,
             )
 
             if epoch % args.save_every == 0 or epoch == args.epochs:
-                save_discriminator(D, args.out_dir)
-                logger.info(f"Saved discriminator checkpoint at epoch {epoch}.")
+                save_discriminator(D, args.out_dir, filename="D.pth")
+                save_generator(G, args.out_dir, filename="G.pth")
+                logger.info(f"Saved checkpoints at epoch {epoch}.")
 
     except KeyboardInterrupt:
-        logger.warning("Interrupted by user. Saving discriminator...")
-        save_discriminator(D, args.out_dir)
+        logger.warning("Interrupted by user. Saving checkpoints...")
+        save_discriminator(D, args.out_dir, filename="D.pth")
+        save_generator(G, args.out_dir, filename="G.pth")
 
     if tb is not None:
         tb.close()
