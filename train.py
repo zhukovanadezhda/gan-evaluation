@@ -22,6 +22,7 @@ from tqdm import tqdm
 from model import Discriminator, Generator
 from utils import set_seed, save_discriminator, save_generator, load_generator_from_cpt
 from losses import load_loss, gradient_penalty
+from instance_selection import instance_selection
 
 
 # Set up logging
@@ -80,6 +81,51 @@ def get_dataloaders(
     )
 
     return train_loader
+
+
+def get_dataloaders_IS(
+    data_root: str,
+    batch_size: int,
+    num_workers: int = 4, 
+    alpha = 0.3,
+    device = None 
+    ) -> DataLoader:
+    """
+    MNIST train loader, normalized to [-1, 1], applying Instance Selection.
+
+    Args:
+      data_root:   root folder for MNIST
+      batch_size:  mini-batch size
+      num_workers: number of workers for data loading
+      alpha: proportion of observations removed from the data through instance selection
+
+    Returns:
+      train_loader: DataLoader for MNIST train set
+    """
+    tfm = transforms.Compose([
+        transforms.ToTensor(),
+        transforms.Normalize((0.5,), (0.5,))
+    ])
+    train_ds = datasets.MNIST(
+        root=data_root,
+        train=True,
+        transform=tfm,
+        download=True
+    )
+
+    #Performs instance selection
+    acc_ds, rej_ds = instance_selection(train_ds, device=device, alpha=alpha)
+
+    train_loader = DataLoader(
+        acc_ds,
+        batch_size=batch_size,
+        shuffle=True,
+        num_workers=num_workers,
+        pin_memory=True
+    )
+
+    return train_loader
+
 
 
 def build_models(
@@ -338,6 +384,7 @@ def parse_args() -> argparse.Namespace:
         help="Load generator from checkpoints"
     )
     parser.add_argument("--generator_name", type=str, default="G.pth", help="Path to generator checkpoint file")
+    parser.add_argument("--alpha", type=float, default=0, help="Proportion of images removed through instance selection")
     return parser.parse_args()
 
 
@@ -361,7 +408,13 @@ def main():
         logger.info("Using CPU")
 
     # Load data
-    train_loader = get_dataloaders(args.data_root, args.batch_size)
+    if args.alpha == 0:
+        #Loading data without instance selection
+        train_loader = get_dataloaders(args.data_root, args.batch_size)
+    else:
+        #Loading data with instance selection (by label)
+        train_loader = get_dataloaders_IS(args.data_root, args.batch_size,
+                                          alpha = args.alpha, device = device)
     logger.info(
         f"Train samples: {len(train_loader.dataset)} | "
         f"Batches/epoch: {len(train_loader)}")
