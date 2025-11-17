@@ -1,34 +1,18 @@
 import argparse
 import json
-import glob
 import os
 import torch
 
 import numpy as np
 import matplotlib.pyplot as plt
 from sklearn.cluster import KMeans
-from PIL import Image
 from torchvision import datasets, transforms
 
-from metrics.train_mnist_embedder import load_embedder
-from utils import set_seed
+from metrics.train_mnist_embedder import embed_fn_lenet 
+from utils import set_seed, load_images_from_dir
 
 # Based on Sajjadi et al., "Assessing Generative Models via Precision and Recall" (NeurIPS 2018)
 # Implementation inspired by Alex Vérine et al., "λ-PR Divergence GANs" — https://github.com/AlexVerine/RejectBigGan
-
-
-def get_features(model, images, device):
-    """
-    Compute embeddings from a pretrained classifier.
-    The model should output the feature vector before the final classification layer.
-    """
-    model.eval()
-    with torch.no_grad():
-        images = images.to(device)
-        feats = model(images)
-        feats = feats / (feats.norm(dim=1, keepdim=True) + 1e-8)
-    return feats
-
 
 def histogram(X, centers):
     """
@@ -67,7 +51,8 @@ def compute_prd_from_embeddings(real_feats, gen_feats, k=30, n_init=10, seed=42)
       3. Compute PRD curve.
     Returns: (precision, recall) as NumPy arrays.
     """
-    kmeans = KMeans(n_clusters=k, n_init=n_init, random_state=seed).fit(real_feats)
+    all_feats = np.concatenate([real_feats, gen_feats], axis=0)
+    kmeans = KMeans(n_clusters=k, n_init=n_init, random_state=seed).fit(all_feats)
     centers = kmeans.cluster_centers_
 
     p = histogram(real_feats, centers)
@@ -127,43 +112,10 @@ def save_prd_data(stem_path, prec, rec, meta):
             f.write(f"{r:.8f},{p:.8f}\n")
 
 
-@torch.no_grad()
-def embed_fn_lenet(imgs, device, batch_size=512, embed_path="checkpoints/embedder.pt"):
-    """
-    imgs in [0,1], shape [N,1,28,28]; returns L2-normalized 128-d features (NumPy).
-    """
-    net, device = load_embedder(embed_path, device=device)
-    feats = []
-    for i in range(0, imgs.size(0), batch_size):
-        b = imgs[i:i+batch_size].to(device)
-        f = net(b, return_feat=True)
-        f = f / (f.norm(dim=1, keepdim=True) + 1e-8)
-        feats.append(f.cpu().numpy())
-    return np.concatenate(feats, axis=0)
-
-
-def load_images_from_dir(folder, limit=None):
-    """
-    Loads PNGs from a folder and converts them to
-    grayscale tensors in [0,1], shape [N,1,28,28].
-    """
-    paths = sorted(glob.glob(os.path.join(folder, "*.png")))
-    if limit is not None:
-        paths = paths[:limit]
-
-    transform = transforms.Compose([
-        transforms.Grayscale(num_output_channels=1),  # ensures 1 channel
-        transforms.ToTensor(),                        # converts to [0,1]
-    ])
-
-    imgs = [transform(Image.open(p)) for p in paths]
-    return torch.stack(imgs, dim=0) 
-
-
 def parse_args():
     parser = argparse.ArgumentParser(
         description="Compute PRD curves using a trained embedder."
-        )
+    )
     parser.add_argument(
         "--real_mnist",
         action="store_true",
@@ -218,7 +170,7 @@ if __name__ == "__main__":
             train=False,
             transform=transforms.ToTensor(),
             download=True
-            )
+        )
         n = len(ds) if args.limit is None else min(args.limit, len(ds))
         real_imgs = torch.stack([ds[i][0] for i in range(n)], dim=0)
     else:

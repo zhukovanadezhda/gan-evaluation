@@ -3,6 +3,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torchvision import datasets, transforms
 from torch.utils.data import DataLoader
+import numpy as np
 
 from utils import set_seed
 
@@ -74,6 +75,20 @@ def train(epochs=5, lr=1e-3, batch_size=128, path="checkpoints/embedder.pt"):
         print(f"Epoch {epoch}: val acc = {correct/total:.4f}")
 
     save_embedder(net, path)
+
+@torch.no_grad()
+def embed_fn_lenet(imgs, device, batch_size=512, embed_path="checkpoints/embedder.pt"):
+    """
+    imgs in [0,1], shape [N,1,28,28]; returns L2-normalized 128-d features (NumPy).
+    """
+    net, device = load_embedder(embed_path, device=device)
+    feats = []
+    for i in range(0, imgs.size(0), batch_size):
+        b = imgs[i:i+batch_size].to(device)
+        f = net(b, return_feat=True)
+        f = f / (f.norm(dim=1, keepdim=True) + 1e-8)
+        feats.append(f.cpu().numpy())
+    return np.concatenate(feats, axis=0)
 
 if __name__ == "__main__":
     train()

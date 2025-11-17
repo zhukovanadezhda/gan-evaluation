@@ -1,6 +1,9 @@
 import torch
 import os
 import numpy as np
+import glob
+from torchvision import transforms
+from PIL import Image
 
 from model import Generator
 
@@ -48,3 +51,20 @@ def load_generator_from_cpt(folder: str, device, filename: str = "G.pth", freeze
     else:
         G.train()
     return G
+
+def load_images_from_dir(folder, limit=None):
+    """
+    Loads PNGs from a folder and converts them to
+    grayscale tensors in [0,1], shape [N,1,28,28].
+    """
+    paths = sorted(glob.glob(os.path.join(folder, "*.png")))
+    if limit is not None:
+        paths = paths[:limit]
+
+    transform = transforms.Compose([
+        transforms.Grayscale(num_output_channels=1),  # ensures 1 channel
+        transforms.ToTensor(),                        # converts to [0,1]
+    ])
+
+    imgs = [transform(Image.open(p)) for p in paths]
+    return torch.stack(imgs, dim=0) 
