@@ -22,7 +22,7 @@ from tqdm import tqdm
 from model import Discriminator, Generator
 from utils import set_seed, save_discriminator, save_generator, load_generator_from_cpt
 from losses import load_loss, gradient_penalty
-from instance_selection import instance_selection
+from instance_selection import instance_selection, instance_selection_simple
 
 
 # Set up logging
@@ -88,7 +88,8 @@ def get_dataloaders_IS(
     batch_size: int,
     num_workers: int = 4, 
     alpha = 0.3,
-    device = None 
+    device = None,
+    by_label = True
     ) -> DataLoader:
     """
     MNIST train loader, normalized to [-1, 1], applying Instance Selection.
@@ -114,7 +115,10 @@ def get_dataloaders_IS(
     )
 
     #Performs instance selection
-    acc_ds, rej_ds = instance_selection(train_ds, device=device, alpha=alpha)
+    if by_label:
+        acc_ds, rej_ds = instance_selection(train_ds, device=device, alpha=alpha)
+    else:
+        acc_ds, rej_ds = instance_selection_simple(train_ds, device=device, alpha=alpha)
 
     train_loader = DataLoader(
         acc_ds,
@@ -385,6 +389,8 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--generator_name", type=str, default="G.pth", help="Path to generator checkpoint file")
     parser.add_argument("--alpha", type=float, default=0, help="Proportion of images removed through instance selection")
+    parser.add_argument("--by_label", type=bool, default=True, 
+                        help="Performs instance selection label by label (True) or on the whole dataset (False)")
     return parser.parse_args()
 
 
@@ -412,9 +418,10 @@ def main():
         #Loading data without instance selection
         train_loader = get_dataloaders(args.data_root, args.batch_size)
     else:
-        #Loading data with instance selection (by label)
+        #Loading data with instance selection
         train_loader = get_dataloaders_IS(args.data_root, args.batch_size,
-                                          alpha = args.alpha, device = device)
+                                        alpha = args.alpha, device = device, by_label = args.by_label)
+          
     logger.info(
         f"Train samples: {len(train_loader.dataset)} | "
         f"Batches/epoch: {len(train_loader)}")
