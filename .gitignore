@@ -46,3 +46,11 @@ samples/
 *.jpg
 *.jpeg
 *.gif
+
+# Local logs and credentials
+logs/
+.env
+.env.*
+
+# Checkpoints
+checkpoints/

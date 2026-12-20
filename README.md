@@ -1,82 +1,81 @@
-[![Review Assignment Due Date](https://classroom.github.com/assets/deadline-readme-button-22041afd0340ce965d47ae6ef1cefeee28c7c493a6346c4f15d667ab976d596c.svg)](https://classroom.github.com/a/SQRTf064)
-# DataLabAssignement2
+# Learning and Evaluating Generative Adversarial Networks
 
-## Using GPUs with MesoNet
+An experimental study of the fidelity–diversity trade-off in generative modelling on MNIST.
 
-### 1. Access MesoNet
-To use the provided GPUs, you must first:
-- Create a MesoNet account and request access to the project.
-- Once accepted, add your SSH key to MesoNet for secure access. Follow the instructions [here](https://www.mesonet.fr/documentation/user-documentation/code_form/juliet/connexion).
+**Team project:** Morgan Colin-Mourre, Adrien Guittard and Nadezhda Zhukova.
 
-### 2. Set Up Your Environment
-On Juliet (MesoNet's cluster), you need to:
+[Project report (PDF)](report.pdf) · [Presentation (PDF)](slides.pdf)
 
-1. Create a virtual environment for Python:
-   ```bash
-   python -m venv venv
-   ```
+## Research questions
 
-2. Activate the environment:
-   ```bash
-   source venv/bin/activate
-   ```
+- How does varying the precision-recall divergence parameter (λ) affect sample fidelity, diversity and mode collapse?
+- How does density-based instance selection in the training dataset affect generated samples?
+- Do different quantitative precision-recall evaluations capture the same aspects of sample quality?
 
-3. Install the required dependencies:
-   ```bash
-   pip install -r requirements.txt
-   ```
+## Methodology
 
-### 3. Run Training or Generation
-- Use the provided shell scripts (`scripts/train.sh` or `scripts/generate.sh`) to launch jobs.
-- These scripts will automatically activate the virtual environment (`venv`).
-- If you don't use Juliet cluster, please provide a data_path argument for the training scripts. Otherwise, everything should be automated.
+- MLP-based generator and discriminator trained on MNIST using a λ-PR loss and gradient penalty.
+- Density-based instance selection using nearest-neighbour distances in a learned embedding space, either globally or per digit class.
+- Evaluation with clustering-based precision–recall distribution (PRD) curves and a kNN-based precision/recall variant using a CNN embedder.
 
-### 4. Hardware Compatibility
-The code is compatible with:
-- **NVIDIA GPUs (CUDA)**
-- **Apple Silicon (MPS, for M1/M2/M3/M4 chips)**
-- **CPU-only mode** (not recommended for performance)
+## Selected results
 
-We recommend using CUDA (for NVIDIA GPUs) or MPS (for Apple Silicon).
+The original coursework report observed the following scores for models trained with different λ values (no instance selection):
 
-### 5. Slurm Resources
-- If you need help with Slurm (MesoNet's job scheduler), there will be a Slurm lecture on 29/10/2025 or refer to the official documentation: [Slurm Documentation](https://slurm.schedmd.com/documentation.html).
+| λ | Precision | Recall |
+|---:|---:|---:|
+| 0.05 | 0.922 | 0.001 |
+| 0.20 | 0.606 | 0.090 |
+| 0.50 | 0.416 | 0.660 |
+| 0.80 | 0.417 | 0.654 |
+| 1.00 | 0.056 | 0.680 |
 
-### 6. Example Commands
-To submit a job to MesoNet:
-```bash
-# Make the script executable
-chmod +x scripts/train.sh
+In these experiments, smaller λ values were associated with high precision but poor coverage, including mode collapse. Instance selection also tended to trade recall for precision. Sample images, PRD curves and the full experimental discussion are available in the [report](report.pdf).
 
-# Submit the job to Slurm
-scripts/train.sh
-```
-## train.py
-This script performs adversarial training for a GAN. Before running it, ensure the `DATA` variable in `scripts/train.sh` points to your dataset directory. If left unchanged, the script will create a default `data` folder in the repository root. If you use Juliet, no changes are required—the default path is already configured. You can adjust the learning rate, number of epochs, and batch size directly in `scripts/train.sh`.
+## Repository structure
 
-## generate.py
-Use the file *generate.py* to generate 10000 samples of MNIST in the folder samples. You can launch this script on juliet with `scripts/generate.sh`
+| Path | Purpose |
+|---|---|
+| `model.py` | Generator and discriminator architectures |
+| `losses.py` | λ-PR losses and gradient penalty |
+| `train.py` | GAN training |
+| `generate.py` | Sample generation |
+| `instance_selection.py` | Density-based selection of training examples |
+| `metrics/` | CNN embedding, PRD curves and kNN-based evaluation |
+| `scripts/` | Original SLURM job templates, with cluster-specific settings removed |
+| `checkpoints/*/config.yaml` | Original experiment configurations (weights excluded) |
 
-Example:
-  > python3 generate.py --bacth_size 64
-
-or 
+## Getting started
 
 ```bash
-# Make the script executable
-chmod +x scripts/generate.sh
-
-# Submit the job to Slurm
-scripts/generate.sh
+python -m venv .venv
+# Linux/macOS: source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 ```
 
-## requirements.txt
-Among the good pratice of datascience, we encourage you to use conda or virtualenv to create python environment. 
-To test your code on our platform, you are required to update the *requirements.txt*, with the different librairies you might use. 
-When your code will be test, we will execute: 
-  > pip install -r requirements.txt
+Train the feature embedder, then a GAN with one of the original λ settings:
+
+```bash
+python -m metrics.train_mnist_embedder
+python train.py --epochs 100 --lambda_pr 0.8 --d_steps 5 --g_steps 1 --gp_weight 5.0 --out_dir checkpoints
+```
+
+Generate samples and evaluate them:
+
+```bash
+python generate.py --ckpt checkpoints --num_samples 10000
+python -m metrics.prd_curves --real_mnist --gen_dir samples --out outputs/prd_curve.png
+python -m metrics.precision_recall_knn --real_mnist --gen_dir samples --out outputs/pr_knn.json
+```
+
+For an instance-selection experiment, train the embedder first, then add `--alpha 0.3` to the GAN training command. The original GPU-cluster scripts are provided as references and require adaptation to your own account and environment.
 
 
-## Checkpoints
-Push the minimal amount of models in the folder *checkpoints*.
+## References
 
+- Goodfellow et al., *Generative Adversarial Nets* (NeurIPS 2014).
+- Vérine et al., *Precision-Recall Divergence Optimization* (NeurIPS 2023).
+- Sajjadi et al., *Assessing Generative Models via Precision and Recall* (NeurIPS 2018).
+- Kynkäänniemi et al., *Improved Precision and Recall Metric for Assessing Generative Models* (ICCV 2019).
+- DeVries et al., *Instance Selection for GANs* (NeurIPS 2020).
